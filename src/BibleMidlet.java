@@ -3,16 +3,10 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import javax.microedition.lcdui.Alert;
 import javax.microedition.lcdui.AlertType;
-import javax.microedition.lcdui.Choice;
-import javax.microedition.lcdui.ChoiceGroup;
 import javax.microedition.lcdui.Command;
 import javax.microedition.lcdui.CommandListener;
 import javax.microedition.lcdui.Display;
 import javax.microedition.lcdui.Displayable;
-import javax.microedition.lcdui.Form;
-import javax.microedition.lcdui.StringItem;
-import javax.microedition.lcdui.TextBox;
-import javax.microedition.lcdui.TextField;
 import javax.microedition.midlet.MIDlet;
 import javax.microedition.rms.RecordEnumeration;
 import javax.microedition.rms.RecordStore;
@@ -22,8 +16,8 @@ public class BibleMidlet extends MIDlet implements CommandListener {
     private SelectionCanvas bookScreen;
     private SelectionCanvas chapterScreen;
     private SelectionCanvas menuScreen;
-    private Form settingsForm;
-    private Form aboutForm;
+    private SettingsCanvas settingsScreen;
+    private AboutCanvas aboutScreen;
     private ReaderCanvas reader;
 
     private String[] bookNames;
@@ -51,11 +45,6 @@ public class BibleMidlet extends MIDlet implements CommandListener {
     private Command aboutCmd = new Command("About", Command.SCREEN, 7);
     private Command saveCmd = new Command("Save", Command.OK, 1);
 
-    private ChoiceGroup fontSizeChoice;
-    private ChoiceGroup fontStyleChoice;
-    private ChoiceGroup fontFaceChoice;
-    private ChoiceGroup themeChoice;
-    private ChoiceGroup scrollChoice;
 
     public BibleMidlet() {
         display = Display.getDisplay(this);
@@ -199,57 +188,26 @@ public class BibleMidlet extends MIDlet implements CommandListener {
 
     void showSettings() {
         settingsReturn = display.getCurrent();
-        settingsForm = new Form("Settings");
-        fontSizeChoice = new ChoiceGroup("Font size", Choice.EXCLUSIVE);
-        fontSizeChoice.append("Small", null);
-        fontSizeChoice.append("Medium", null);
-        fontSizeChoice.append("Large", null);
-        fontSizeChoice.setSelectedIndex(fontSize, true);
-
-        fontStyleChoice = new ChoiceGroup("Font style", Choice.EXCLUSIVE);
-        fontStyleChoice.append("Plain", null);
-        fontStyleChoice.append("Bold", null);
-        fontStyleChoice.setSelectedIndex(fontStyle, true);
-
-        fontFaceChoice = new ChoiceGroup("Font face", Choice.EXCLUSIVE);
-        fontFaceChoice.append("System", null);
-        fontFaceChoice.append("Proportional", null);
-        fontFaceChoice.append("Monospace", null);
-        fontFaceChoice.setSelectedIndex(fontFace, true);
-
-        themeChoice = new ChoiceGroup("Theme", Choice.EXCLUSIVE);
-        themeChoice.append("Day", null);
-        themeChoice.append("Night", null);
-        themeChoice.append("Sepia", null);
-        themeChoice.setSelectedIndex(theme, true);
-
-        scrollChoice = new ChoiceGroup("Scrolling", Choice.EXCLUSIVE);
-        scrollChoice.append("Page", null);
-        scrollChoice.append("Line", null);
-        scrollChoice.setSelectedIndex(scrollMode, true);
-
-        settingsForm.append(fontSizeChoice);
-        settingsForm.append(fontStyleChoice);
-        settingsForm.append(fontFaceChoice);
-        settingsForm.append(themeChoice);
-        settingsForm.append(scrollChoice);
-        settingsForm.append(new StringItem(null, "Keys: 2/8 scroll, 4/6 chapter, 5 menu, 7 settings, * font, # theme"));
-        settingsForm.addCommand(backCmd);
-        settingsForm.addCommand(saveCmd);
-        settingsForm.setCommandListener(this);
-        display.setCurrent(settingsForm);
+        if (settingsScreen == null) {
+            settingsScreen = new SettingsCanvas(this);
+            settingsScreen.addCommand(saveCmd);
+            settingsScreen.addCommand(backCmd);
+            settingsScreen.setCommandListener(this);
+        }
+        settingsScreen.applyTheme();
+        display.setCurrent(settingsScreen);
     }
 
     private Displayable aboutReturn;
     void showAbout() {
         aboutReturn = display.getCurrent();
-        if (aboutForm == null) {
-            aboutForm = new Form("About");
-            aboutForm.append(new StringItem("Chichewa Bible\n", "Chichewa Bible for J2ME.\n\nDeveloped by Alfred Njobvu.\n\nTecno T455 edition."));
-            aboutForm.addCommand(backCmd);
-            aboutForm.setCommandListener(this);
+        if (aboutScreen == null) {
+            aboutScreen = new AboutCanvas(this);
+            aboutScreen.addCommand(backCmd);
+            aboutScreen.setCommandListener(this);
         }
-        display.setCurrent(aboutForm);
+        aboutScreen.applyTheme();
+        display.setCurrent(aboutScreen);
     }
 
 
@@ -321,27 +279,15 @@ public class BibleMidlet extends MIDlet implements CommandListener {
             } else if (c == backCmd) {
                 display.setCurrent(reader);
             }
-        } else if (d == aboutForm) {
+        } else if (d == aboutScreen) {
             if (c == backCmd) {
                 if (aboutReturn != null) display.setCurrent(aboutReturn);
                 else if (reader != null) display.setCurrent(reader);
                 else showBooks();
             }
-        } else if (d == settingsForm) {
+        } else if (d == settingsScreen) {
             if (c == saveCmd) {
-                fontSize = fontSizeChoice.getSelectedIndex();
-                fontStyle = fontStyleChoice.getSelectedIndex();
-                fontFace = fontFaceChoice.getSelectedIndex();
-                theme = themeChoice.getSelectedIndex();
-                scrollMode = scrollChoice.getSelectedIndex();
-                saveSettings();
-                if (reader != null) reader.applySettings();
-                if (bookScreen != null) bookScreen.applyTheme();
-                if (chapterScreen != null) chapterScreen.applyTheme();
-                if (menuScreen != null) menuScreen.applyTheme();
-                if (settingsReturn != null) display.setCurrent(settingsReturn);
-                else if (reader != null) display.setCurrent(reader);
-                else showBooks();
+                saveSettingsFromCanvas();
             } else if (c == backCmd) {
                 if (settingsReturn != null) display.setCurrent(settingsReturn);
                 else if (reader != null) display.setCurrent(reader);
@@ -384,14 +330,28 @@ public class BibleMidlet extends MIDlet implements CommandListener {
         if (reader != null) reader.applySettings();
     }
 
-    void cycleTheme() {
-        theme++;
-        if (theme > 2) theme = 0;
-        saveSettings();
+    void applyThemeEverywhere() {
         if (reader != null) reader.applySettings();
         if (bookScreen != null) bookScreen.applyTheme();
         if (chapterScreen != null) chapterScreen.applyTheme();
         if (menuScreen != null) menuScreen.applyTheme();
+        if (settingsScreen != null) settingsScreen.applyTheme();
+        if (aboutScreen != null) aboutScreen.applyTheme();
+    }
+
+    void saveSettingsFromCanvas() {
+        saveSettings();
+        applyThemeEverywhere();
+        if (settingsReturn != null) display.setCurrent(settingsReturn);
+        else if (reader != null) display.setCurrent(reader);
+        else showBooks();
+    }
+
+    void cycleTheme() {
+        theme++;
+        if (theme > 2) theme = 0;
+        saveSettings();
+        applyThemeEverywhere();
     }
 
     private String readResource(String path) throws IOException {

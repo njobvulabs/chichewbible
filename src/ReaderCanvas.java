@@ -38,23 +38,23 @@ public class ReaderCanvas extends Canvas {
         font = Font.getFont(face, style, size);
         lineHeight = font.getHeight() + 2;
         if (midlet.theme == 1) {
-            bgColor = 0x101010;
-            textColor = 0xF2F2F2;
+            bgColor = 0x111111;
+            textColor = 0xF0F0F0;
             titleBg = 0x2A2A2A;
             titleFg = 0xFFFFFF;
-            hintColor = 0xC0C0C0;
+            hintColor = 0xB8B8B8;
         } else if (midlet.theme == 2) {
-            bgColor = 0xF5ECD7;
-            textColor = 0x3A2A1A;
+            bgColor = 0xF6ECD8;
+            textColor = 0x3A2A18;
             titleBg = 0xE6D8B8;
-            titleFg = 0x3A2A1A;
-            hintColor = 0x5A4A3A;
+            titleFg = 0x3A2A18;
+            hintColor = 0x6A5A48;
         } else {
-            bgColor = 0xFFFFFF;
-            textColor = 0x000000;
-            titleBg = 0xDDE3EA;
-            titleFg = 0x000000;
-            hintColor = 0x444444;
+            bgColor = 0xF7F7F7;
+            textColor = 0x1A1A1A;
+            titleBg = 0x2F5D8A;
+            titleFg = 0xFFFFFF;
+            hintColor = 0x666666;
         }
         rewrap();
         repaint();
@@ -93,7 +93,7 @@ public class ReaderCanvas extends Canvas {
     }
 
     private int headerHeight() {
-        return font.getHeight() + 6;
+        return font.getHeight() + 10;
     }
 
     private void rewrap() {
@@ -197,24 +197,24 @@ public class ReaderCanvas extends Canvas {
         g.fillRect(0, 0, w, headerHeight());
         g.setColor(titleFg);
         g.setFont(font);
-        g.drawString(title, padding, 3, Graphics.TOP | Graphics.LEFT);
+        g.drawString(title, padding + 2, headerHeight() / 2, Graphics.LEFT | Graphics.BASELINE);
 
         // header progress
         g.setColor(titleFg);
         g.setFont(font);
         String progress = getProgress();
-        g.drawString(progress, w - padding, 3, Graphics.TOP | Graphics.RIGHT);
+        g.drawString(progress, w - padding - 2, headerHeight() / 2, Graphics.RIGHT | Graphics.BASELINE);
 
         // content
         g.setColor(textColor);
         g.setFont(font);
-        int y = headerHeight() + 2;
-        int maxY = h - 2;
+        int y = headerHeight() + 4;
+        int maxY = h - 4;
         int line = topLine;
         while (line < totalLines && y + lineHeight <= maxY + lineHeight) {
             String s = lines[line];
             if (s != null && s.length() > 0) {
-                g.drawString(s, padding, y, Graphics.TOP | Graphics.LEFT);
+                g.drawString(s, padding + 2, y, Graphics.TOP | Graphics.LEFT);
             }
             y += lineHeight;
             line++;
