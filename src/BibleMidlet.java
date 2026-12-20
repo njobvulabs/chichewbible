@@ -30,12 +30,12 @@ public class BibleMidlet extends MIDlet implements CommandListener {
     int currentBook = 0;
     int currentChapter = 0;
 
-    // settings (defaults requested by user)
-    int fontSize = 0;   // 0=small,1=medium,2=large
+    // settings defaults
+    int fontSize = 1;   // 0=small,1=medium,2=large
     int fontStyle = 0;  // 0=plain,1=bold
     int fontFace = 1;   // 0=system,1=proportional,2=monospace
-    int theme = 0;      // 0=day,1=night,2=sepia
-    int scrollMode = 0; // 0=page,1=line
+    int theme = 1;      // 0=day,1=night,2=sepia
+    int scrollMode = 1; // 0=page,1=line
 
     private Command exitCmd = new Command("Exit", Command.EXIT, 2);
     private Command backCmd = new Command("Back", Command.BACK, 1);
@@ -476,11 +476,11 @@ public class BibleMidlet extends MIDlet implements CommandListener {
                     byte[] d = rs.getRecord(re.nextRecordId());
                     String s = new String(d);
                     String[] p = splitToArray(s, ',');
-                    if (p.length > 0) fontSize = clamp(parseInt(p[0], 0), 0, 2);
+                    if (p.length > 0) fontSize = clamp(parseInt(p[0], 1), 0, 2);
                     if (p.length > 1) fontStyle = clamp(parseInt(p[1], 0), 0, 1);
                     if (p.length > 2) fontFace = clamp(parseInt(p[2], 1), 0, 2);
-                    if (p.length > 3) theme = clamp(parseInt(p[3], 0), 0, 2);
-                    if (p.length > 4) scrollMode = clamp(parseInt(p[4], 0), 0, 1);
+                    if (p.length > 3) theme = clamp(parseInt(p[3], 1), 0, 2);
+                    if (p.length > 4) scrollMode = clamp(parseInt(p[4], 1), 0, 1);
                 }
                 try { re.destroy(); } catch (Exception e) { }
             }
