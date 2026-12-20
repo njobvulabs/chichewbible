@@ -2,11 +2,11 @@ import javax.microedition.lcdui.Canvas;
 import javax.microedition.lcdui.Font;
 import javax.microedition.lcdui.Graphics;
 
-public class ReaderCanvas extends Canvas {
+public class ReaderCanvas extends Canvas implements Runnable {
     private BibleMidlet midlet;
     private String[] verses;
     private String title = "";
-    private String[] lines;
+    private String[] lines = new String[0];
     private int totalLines = 0;
     private int topLine = 0;
 
@@ -19,6 +19,10 @@ public class ReaderCanvas extends Canvas {
     private int titleBg = 0xD6D6D6;
     private int titleFg = 0x000000;
     private int hintColor = 0x444444;
+
+    private volatile boolean wrapDone = true;
+    private volatile Thread wrapThread;
+    private int wrapWidth = 0;
 
     public ReaderCanvas(BibleMidlet midlet) {
         this.midlet = midlet;
@@ -60,13 +64,26 @@ public class ReaderCanvas extends Canvas {
         repaint();
     }
 
+    public void setLoading(String title) {
+        this.title = title;
+        this.verses = null;
+        this.lines = new String[0];
+        this.totalLines = 0;
+        this.topLine = 0;
+        this.wrapDone = false;
+        repaint();
+    }
+
     public void setContent(String title, String[] verses) {
         this.title = title;
         this.verses = verses;
         this.topLine = 0;
+        lines = new String[0];
+        totalLines = 0;
         lastWrapWidth = -1;
-        rewrap();
+        wrapDone = false;
         repaint();
+        startWrap();
     }
 
     public void setTopLine(int line) {
@@ -96,81 +113,105 @@ public class ReaderCanvas extends Canvas {
         return font.getHeight() + 10;
     }
 
+    private void startWrap() {
+        int w = getWidth() - (padding * 2) - 4;
+        if (w < 20) w = 20;
+        wrapWidth = w;
+        Thread t = new Thread(this);
+        wrapThread = t;
+        t.start();
+    }
+
+    public void run() {
+        Thread me = Thread.currentThread();
+        String[] src = verses;
+        int w = wrapWidth;
+        Font f = font;
+        if (src == null) {
+            if (wrapThread == me) {
+                lines = new String[0];
+                totalLines = 0;
+                wrapDone = true;
+                repaint();
+            }
+            return;
+        }
+        VectorLike v = new VectorLike(src.length * 3);
+        for (int i = 0; i < src.length; i++) {
+            if (wrapThread != me) return;
+            String verse = (i + 1) + ". " + src[i];
+            wrapTextFast(verse, w, v, f);
+            v.add("");
+        }
+        String[] out = new String[v.size()];
+        for (int i = 0; i < v.size(); i++) {
+            out[i] = v.elementAt(i);
+        }
+        if (wrapThread != me) return;
+        lines = out;
+        totalLines = out.length;
+        wrapDone = true;
+        clampTop();
+        repaint();
+    }
+
     private void rewrap() {
         if (verses == null) {
             lines = new String[0];
             totalLines = 0;
+            wrapDone = true;
             return;
         }
-        int w = getWidth() - (padding * 2);
+        int w = getWidth() - (padding * 2) - 4;
         if (w < 20) w = 20;
-        VectorLike v = new VectorLike();
+        wrapWidth = w;
+        VectorLike v = new VectorLike(verses.length * 3);
         for (int i = 0; i < verses.length; i++) {
             String verse = (i + 1) + ". " + verses[i];
-            wrapText(verse, w, v);
-            v.add(""); // spacing between verses
-        }
-        // remove last blank
-        if (v.size() > 0 && v.elementAt(v.size() - 1).length() == 0) {
-            // keep as-is; simple
+            wrapTextFast(verse, w, v, font);
+            v.add("");
         }
         lines = new String[v.size()];
         for (int i = 0; i < v.size(); i++) {
             lines[i] = v.elementAt(i);
         }
         totalLines = lines.length;
+        wrapDone = true;
         clampTop();
     }
 
-    private void wrapText(String text, int width, VectorLike out) {
-        if (text == null) {
+    private void wrapTextFast(String text, int width, VectorLike out, Font f) {
+        if (text == null || text.length() == 0) {
             out.add("");
             return;
         }
         int len = text.length();
-        if (len == 0) {
-            out.add("");
-            return;
-        }
         int start = 0;
         while (start < len) {
-            int end = findFitEnd(text, start, len, width);
-            if (end <= start) end = start + 1;
-            // try to break at space
-            if (end < len) {
-                int space = -1;
-                for (int i = end; i > start; i--) {
-                    char c = text.charAt(i - 1);
-                    if (c == ' ') {
-                        space = i;
-                        break;
-                    }
+            int end = start;
+            int w = 0;
+            int lastSpace = -1;
+            while (end < len) {
+                char c = text.charAt(end);
+                int cw = f.charWidth(c);
+                if (w + cw > width && end > start) {
+                    break;
                 }
-                if (space > start + 1) {
-                    end = space;
-                }
+                w += cw;
+                end++;
+                if (c == ' ') lastSpace = end;
+                if (w > width) break;
             }
-            String part = trimRight(text.substring(start, end));
-            out.add(part);
+            if (end < len && lastSpace > start + 1) {
+                end = lastSpace;
+            }
+            int trimEnd = end;
+            while (trimEnd > start && text.charAt(trimEnd - 1) == ' ') trimEnd--;
+            if (trimEnd <= start) trimEnd = end;
+            out.add(text.substring(start, trimEnd));
             start = end;
             while (start < len && text.charAt(start) == ' ') start++;
         }
-    }
-
-    private int findFitEnd(String text, int start, int len, int width) {
-        int end = start;
-        int w = 0;
-        while (end < len) {
-            char c = text.charAt(end);
-            int cw = font.charWidth(c);
-            if (w + cw > width && end > start) {
-                break;
-            }
-            w += cw;
-            end++;
-            if (w > width) break;
-        }
-        return end;
     }
 
     private String trimRight(String s) {
@@ -187,7 +228,7 @@ public class ReaderCanvas extends Canvas {
         int h = getHeight();
         if (w != lastWrapWidth) {
             lastWrapWidth = w;
-            rewrap();
+            if (wrapDone) rewrap();
         }
         g.setColor(bgColor);
         g.fillRect(0, 0, w, h);
@@ -210,14 +251,18 @@ public class ReaderCanvas extends Canvas {
         g.setFont(font);
         int y = headerHeight() + 4;
         int maxY = h - 4;
-        int line = topLine;
-        while (line < totalLines && y + lineHeight <= maxY + lineHeight) {
-            String s = lines[line];
-            if (s != null && s.length() > 0) {
-                g.drawString(s, padding + 2, y, Graphics.TOP | Graphics.LEFT);
+        if (!wrapDone && totalLines == 0) {
+            g.drawString("Loading...", padding + 2, y, Graphics.TOP | Graphics.LEFT);
+        } else {
+            int line = topLine;
+            while (line < totalLines && y + lineHeight <= maxY + lineHeight) {
+                String s = lines[line];
+                if (s != null && s.length() > 0) {
+                    g.drawString(s, padding + 2, y, Graphics.TOP | Graphics.LEFT);
+                }
+                y += lineHeight;
+                line++;
             }
-            y += lineHeight;
-            line++;
         }
     }
 

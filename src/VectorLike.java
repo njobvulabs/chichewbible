@@ -1,6 +1,15 @@
 public class VectorLike {
-    private String[] items = new String[16];
+    private String[] items;
     private int count = 0;
+
+    public VectorLike() {
+        items = new String[16];
+    }
+
+    public VectorLike(int capacity) {
+        if (capacity < 4) capacity = 4;
+        items = new String[capacity];
+    }
 
     public void add(String s) {
         if (count == items.length) {

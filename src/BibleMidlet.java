@@ -26,6 +26,7 @@ public class BibleMidlet extends MIDlet implements CommandListener {
     private String[] currentVerses;
     private int loadedBook = -1;
     private int loadedChapter = -1;
+    private volatile int loadId = 0;
 
     int currentBook = 0;
     int currentChapter = 0;
@@ -75,17 +76,21 @@ public class BibleMidlet extends MIDlet implements CommandListener {
         try {
             InputStreamReader r = new InputStreamReader(is, "UTF-8");
             StringBuffer sb = new StringBuffer(32);
-            int ch;
-            while ((ch = r.read()) != -1) {
-                if (ch == '\n') {
-                    String line = sb.toString();
-                    if (line.length() > 0 && line.charAt(line.length() - 1) == '\r') {
-                        line = line.substring(0, line.length() - 1);
+            char[] buf = new char[256];
+            int n;
+            while ((n = r.read(buf)) > 0) {
+                for (int i = 0; i < n; i++) {
+                    char ch = buf[i];
+                    if (ch == '\n') {
+                        String line = sb.toString();
+                        if (line.length() > 0 && line.charAt(line.length() - 1) == '\r') {
+                            line = line.substring(0, line.length() - 1);
+                        }
+                        if (line.length() > 0) lines.add(line);
+                        sb.setLength(0);
+                    } else {
+                        sb.append(ch);
                     }
-                    if (line.length() > 0) lines.add(line);
-                    sb.setLength(0);
-                } else {
-                    sb.append((char) ch);
                 }
             }
             if (sb.length() > 0) {
@@ -156,31 +161,53 @@ public class BibleMidlet extends MIDlet implements CommandListener {
     }
 
     private void showChapter() {
-        try {
-            if (currentVerses == null || loadedBook != currentBook || loadedChapter != currentChapter) {
-                String path = "/b/" + currentBook + "/" + currentChapter + ".txt";
-                String text = readResource(path);
-                VectorLike v = splitLines(text);
-                currentVerses = new String[v.size()];
-                for (int i = 0; i < v.size(); i++) {
-                    currentVerses[i] = v.elementAt(i);
-                }
-                loadedBook = currentBook;
-                loadedChapter = currentChapter;
-            }
-            if (reader == null) {
-                reader = new ReaderCanvas(this);
-                reader.addCommand(menuCmd);
-                reader.addCommand(backCmd);
-                reader.setCommandListener(this);
-            }
-            reader.applySettings();
-            reader.setContent(bookNames[currentBook] + " " + (currentChapter + 1), currentVerses);
+        final int book = currentBook;
+        final int chapter = currentChapter;
+        final int req = ++loadId;
+        if (reader == null) {
+            reader = new ReaderCanvas(this);
+            reader.addCommand(menuCmd);
+            reader.addCommand(backCmd);
+            reader.setCommandListener(this);
+        }
+        reader.applySettings();
+        final String title = bookNames[book] + " " + (chapter + 1);
+        if (currentVerses != null && loadedBook == book && loadedChapter == chapter) {
+            reader.setContent(title, currentVerses);
             display.setCurrent(reader);
             saveState();
-        } catch (Exception e) {
-            showError("Cannot open chapter: " + e.getMessage());
+            return;
         }
+        reader.setLoading(title);
+        display.setCurrent(reader);
+        Thread t = new Thread(new Runnable() {
+            public void run() {
+                try {
+                    String[] verses = readVersesResource("/b/" + book + "/" + chapter + ".txt");
+                    if (req != loadId) return;
+                    currentVerses = verses;
+                    loadedBook = book;
+                    loadedChapter = chapter;
+                    final String[] v = verses;
+                    Display d = display;
+                    if (d != null) {
+                        d.callSerially(new Runnable() {
+                            public void run() {
+                                if (req != loadId) return;
+                                reader.setContent(title, v);
+                            }
+                        });
+                    } else {
+                        reader.setContent(title, v);
+                    }
+                    saveState();
+                } catch (Exception e) {
+                    if (req != loadId) return;
+                    showError("Cannot open chapter: " + e.getMessage());
+                }
+            }
+        });
+        t.start();
     }
 
 
@@ -359,8 +386,8 @@ public class BibleMidlet extends MIDlet implements CommandListener {
         if (is == null) throw new IOException("Missing: " + path);
         try {
             InputStreamReader r = new InputStreamReader(is, "UTF-8");
-            StringBuffer sb = new StringBuffer();
-            char[] buf = new char[512];
+            StringBuffer sb = new StringBuffer(1024);
+            char[] buf = new char[1024];
             int n;
             while ((n = r.read(buf)) > 0) {
                 sb.append(buf, 0, n);
@@ -369,6 +396,45 @@ public class BibleMidlet extends MIDlet implements CommandListener {
         } finally {
             try { is.close(); } catch (Exception e) { }
         }
+    }
+
+    private String[] readVersesResource(String path) throws IOException {
+        InputStream is = getClass().getResourceAsStream(path);
+        if (is == null) throw new IOException("Missing: " + path);
+        VectorLike v = new VectorLike();
+        try {
+            InputStreamReader r = new InputStreamReader(is, "UTF-8");
+            StringBuffer sb = new StringBuffer(64);
+            char[] buf = new char[512];
+            int n;
+            while ((n = r.read(buf)) > 0) {
+                for (int i = 0; i < n; i++) {
+                    char ch = buf[i];
+                    if (ch == '\n') {
+                        String line = sb.toString();
+                        if (line.length() > 0 && line.charAt(line.length() - 1) == '\r') {
+                            line = line.substring(0, line.length() - 1);
+                        }
+                        if (line.length() > 0) v.add(line);
+                        sb.setLength(0);
+                    } else {
+                        sb.append(ch);
+                    }
+                }
+            }
+            if (sb.length() > 0) {
+                String line = sb.toString();
+                if (line.length() > 0 && line.charAt(line.length() - 1) == '\r') {
+                    line = line.substring(0, line.length() - 1);
+                }
+                if (line.length() > 0) v.add(line);
+            }
+        } finally {
+            try { is.close(); } catch (Exception e) { }
+        }
+        String[] out = new String[v.size()];
+        for (int i = 0; i < v.size(); i++) out[i] = v.elementAt(i);
+        return out;
     }
 
     private VectorLike splitLines(String s) {
