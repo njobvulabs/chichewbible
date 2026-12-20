@@ -17,16 +17,16 @@ Outputs:
 
 ## Controls
 - Books/Chapters: Up/Down + OK (select).
-- Reader: Up/Down or `2/8` scroll (page default), Left/Right or `4/6` prev/next chapter, `5`/OK opens Menu.
+- Reader: Up/Down or `2/8` scroll (line default), Left/Right or `4/6` prev/next chapter, `5`/OK opens Menu.
 - Shortcuts: `1` top, `7` settings, `*` font size, `#` theme.
 - Menu: chapters, books, settings, about, exit.
 
 ## Settings
-- Font size: Small/Medium/Large (default Small)
+- Font size: Small/Medium/Large (default Medium)
 - Font style: Plain/Bold
 - Font face: System/Proportional/Monospace (device-dependent)
-- Theme: Day/Night/Sepia (default Day)
-- Scrolling: Page/Line (default Page)
+- Theme: Day/Night/Sepia (default Night)
+- Scrolling: Page/Line (default Line)
 
 ## Notes
 - Developed by Alfred Njobvu.
