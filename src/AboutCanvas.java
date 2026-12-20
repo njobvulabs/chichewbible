@@ -121,10 +121,6 @@ public class AboutCanvas extends Canvas {
             y += lineH;
         }
 
-        // small hint
-        g.setColor(subtext);
-        g.setFont(smallFont);
-        g.drawString("Back: close", 10, h - 4, Graphics.LEFT | Graphics.BOTTOM);
     }
 
     protected void keyPressed(int keyCode) { handleKey(keyCode); }

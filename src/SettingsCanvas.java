@@ -125,9 +125,6 @@ public class SettingsCanvas extends Canvas {
             y += rowH + 2;
         }
 
-        g.setColor(subtext);
-        g.setFont(smallFont);
-        g.drawString("2/8 move  4/6 change  5/OK save  Back cancel", 6, h - 4, Graphics.LEFT | Graphics.BOTTOM);
     }
 
     protected void keyPressed(int keyCode) { handleKey(keyCode); }
