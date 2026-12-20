@@ -1,0 +1,549 @@
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import javax.microedition.lcdui.Alert;
+import javax.microedition.lcdui.AlertType;
+import javax.microedition.lcdui.Choice;
+import javax.microedition.lcdui.ChoiceGroup;
+import javax.microedition.lcdui.Command;
+import javax.microedition.lcdui.CommandListener;
+import javax.microedition.lcdui.Display;
+import javax.microedition.lcdui.Displayable;
+import javax.microedition.lcdui.Form;
+import javax.microedition.lcdui.List;
+import javax.microedition.lcdui.StringItem;
+import javax.microedition.lcdui.TextBox;
+import javax.microedition.lcdui.TextField;
+import javax.microedition.midlet.MIDlet;
+import javax.microedition.rms.RecordEnumeration;
+import javax.microedition.rms.RecordStore;
+
+public class BibleMidlet extends MIDlet implements CommandListener {
+    private Display display;
+    private List bookList;
+    private List chapterList;
+    private List menuList;
+    private Form settingsForm;
+    private Form aboutForm;
+    private ReaderCanvas reader;
+
+    private String[] bookNames;
+    private String[] bookAbbrevs;
+    private int[] chapterCounts;
+    private String[] currentVerses;
+    private int loadedBook = -1;
+    private int loadedChapter = -1;
+    private int chapterListBook = -1;
+
+    int currentBook = 0;
+    int currentChapter = 0;
+
+    // settings (defaults requested by user)
+    int fontSize = 0;   // 0=small,1=medium,2=large
+    int fontStyle = 0;  // 0=plain,1=bold
+    int fontFace = 1;   // 0=system,1=proportional,2=monospace
+    int theme = 0;      // 0=day,1=night,2=sepia
+    int scrollMode = 0; // 0=page,1=line
+
+    private Command exitCmd = new Command("Exit", Command.EXIT, 2);
+    private Command backCmd = new Command("Back", Command.BACK, 1);
+    private Command openCmd = new Command("Open", Command.OK, 1);
+    private Command settingsCmd = new Command("Settings", Command.SCREEN, 4);
+    private Command menuCmd = new Command("Menu", Command.OK, 1);
+    private Command aboutCmd = new Command("About", Command.SCREEN, 7);
+    private Command saveCmd = new Command("Save", Command.OK, 1);
+
+    private ChoiceGroup fontSizeChoice;
+    private ChoiceGroup fontStyleChoice;
+    private ChoiceGroup fontFaceChoice;
+    private ChoiceGroup themeChoice;
+    private ChoiceGroup scrollChoice;
+
+    public BibleMidlet() {
+        display = Display.getDisplay(this);
+    }
+
+    protected void startApp() {
+        if (bookNames != null) return;
+        try {
+            loadIndex();
+            loadSettings();
+            loadState();
+            showBooks();
+        } catch (Exception e) {
+            showError("Failed to load: " + e.getMessage());
+        }
+    }
+
+    protected void pauseApp() { }
+
+    protected void destroyApp(boolean unconditional) {
+        saveState();
+    }
+
+    private void loadIndex() throws IOException {
+        InputStream is = getClass().getResourceAsStream("/b/index.txt");
+        if (is == null) throw new IOException("Missing: /b/index.txt");
+        VectorLike lines = new VectorLike();
+        try {
+            InputStreamReader r = new InputStreamReader(is, "UTF-8");
+            StringBuffer sb = new StringBuffer(32);
+            int ch;
+            while ((ch = r.read()) != -1) {
+                if (ch == '\n') {
+                    String line = sb.toString();
+                    if (line.length() > 0 && line.charAt(line.length() - 1) == '\r') {
+                        line = line.substring(0, line.length() - 1);
+                    }
+                    if (line.length() > 0) lines.add(line);
+                    sb.setLength(0);
+                } else {
+                    sb.append((char) ch);
+                }
+            }
+            if (sb.length() > 0) {
+                String line = sb.toString();
+                if (line.length() > 0 && line.charAt(line.length() - 1) == '\r') {
+                    line = line.substring(0, line.length() - 1);
+                }
+                if (line.length() > 0) lines.add(line);
+            }
+        } finally {
+            try { is.close(); } catch (Exception e) { }
+        }
+        bookNames = new String[lines.size()];
+        bookAbbrevs = new String[lines.size()];
+        chapterCounts = new int[lines.size()];
+        for (int i = 0; i < lines.size(); i++) {
+            String line = lines.elementAt(i);
+            int p1 = line.indexOf('|');
+            int p2 = line.indexOf('|', p1 + 1);
+            if (p1 < 0 || p2 < 0) {
+                bookNames[i] = line;
+                bookAbbrevs[i] = "";
+                chapterCounts[i] = 1;
+            } else {
+                bookNames[i] = line.substring(0, p1);
+                bookAbbrevs[i] = line.substring(p1 + 1, p2);
+                chapterCounts[i] = parseInt(line.substring(p2 + 1), 1);
+            }
+        }
+    }
+
+    private void showBooks() {
+        if (bookList == null) {
+            bookList = new List("Chichewa Bible", List.IMPLICIT);
+            for (int i = 0; i < bookNames.length; i++) {
+                bookList.append(bookNames[i] + " (" + chapterCounts[i] + ")", null);
+            }
+            bookList.addCommand(exitCmd);
+            bookList.addCommand(openCmd);
+            bookList.addCommand(settingsCmd);
+            bookList.addCommand(aboutCmd);
+            bookList.setCommandListener(this);
+        }
+        if (currentBook >= 0 && currentBook < bookNames.length) {
+            bookList.setSelectedIndex(currentBook, true);
+        }
+        display.setCurrent(bookList);
+    }
+
+    private void showChapters() {
+        String title = bookNames[currentBook];
+        if (chapterList == null || chapterListBook != currentBook) {
+            chapterList = new List(title + " - Chapter", List.IMPLICIT);
+            int count = chapterCounts[currentBook];
+            for (int i = 1; i <= count; i++) {
+                chapterList.append("Chapter " + i, null);
+            }
+            chapterList.addCommand(backCmd);
+            chapterList.addCommand(openCmd);
+            chapterList.addCommand(settingsCmd);
+            chapterList.addCommand(aboutCmd);
+            chapterList.setCommandListener(this);
+            chapterListBook = currentBook;
+        } else {
+            chapterList.setTitle(title + " - Chapter");
+        }
+        int sel = currentChapter;
+        if (sel < 0) sel = 0;
+        if (sel >= chapterCounts[currentBook]) sel = chapterCounts[currentBook] - 1;
+        chapterList.setSelectedIndex(sel, true);
+        display.setCurrent(chapterList);
+    }
+
+    private void showChapter() {
+        try {
+            if (currentVerses == null || loadedBook != currentBook || loadedChapter != currentChapter) {
+                String path = "/b/" + currentBook + "/" + currentChapter + ".txt";
+                String text = readResource(path);
+                VectorLike v = splitLines(text);
+                currentVerses = new String[v.size()];
+                for (int i = 0; i < v.size(); i++) {
+                    currentVerses[i] = v.elementAt(i);
+                }
+                loadedBook = currentBook;
+                loadedChapter = currentChapter;
+            }
+            if (reader == null) {
+                reader = new ReaderCanvas(this);
+                reader.addCommand(menuCmd);
+                reader.addCommand(backCmd);
+                reader.setCommandListener(this);
+            }
+            reader.applySettings();
+            reader.setContent(bookNames[currentBook] + " " + (currentChapter + 1), currentVerses);
+            display.setCurrent(reader);
+            saveState();
+        } catch (Exception e) {
+            showError("Cannot open chapter: " + e.getMessage());
+        }
+    }
+
+
+    void showSettings() {
+        settingsForm = new Form("Settings");
+        fontSizeChoice = new ChoiceGroup("Font size", Choice.EXCLUSIVE);
+        fontSizeChoice.append("Small", null);
+        fontSizeChoice.append("Medium", null);
+        fontSizeChoice.append("Large", null);
+        fontSizeChoice.setSelectedIndex(fontSize, true);
+
+        fontStyleChoice = new ChoiceGroup("Font style", Choice.EXCLUSIVE);
+        fontStyleChoice.append("Plain", null);
+        fontStyleChoice.append("Bold", null);
+        fontStyleChoice.setSelectedIndex(fontStyle, true);
+
+        fontFaceChoice = new ChoiceGroup("Font face", Choice.EXCLUSIVE);
+        fontFaceChoice.append("System", null);
+        fontFaceChoice.append("Proportional", null);
+        fontFaceChoice.append("Monospace", null);
+        fontFaceChoice.setSelectedIndex(fontFace, true);
+
+        themeChoice = new ChoiceGroup("Theme", Choice.EXCLUSIVE);
+        themeChoice.append("Day", null);
+        themeChoice.append("Night", null);
+        themeChoice.append("Sepia", null);
+        themeChoice.setSelectedIndex(theme, true);
+
+        scrollChoice = new ChoiceGroup("Scrolling", Choice.EXCLUSIVE);
+        scrollChoice.append("Page", null);
+        scrollChoice.append("Line", null);
+        scrollChoice.setSelectedIndex(scrollMode, true);
+
+        settingsForm.append(fontSizeChoice);
+        settingsForm.append(fontStyleChoice);
+        settingsForm.append(fontFaceChoice);
+        settingsForm.append(themeChoice);
+        settingsForm.append(scrollChoice);
+        settingsForm.append(new StringItem(null, "Keys: 2/8 scroll, 4/6 chapter, 5 menu, 7 settings, * font, # theme"));
+        settingsForm.addCommand(backCmd);
+        settingsForm.addCommand(saveCmd);
+        settingsForm.setCommandListener(this);
+        display.setCurrent(settingsForm);
+    }
+
+    void showAbout() {
+        if (aboutForm == null) {
+            aboutForm = new Form("About");
+            aboutForm.append(new StringItem("Chichewa Bible\n", "Chichewa Bible for J2ME.\n\nDeveloped by Alfred Njobvu.\n\nTecno T455 edition."));
+            aboutForm.addCommand(backCmd);
+            aboutForm.setCommandListener(this);
+        }
+        display.setCurrent(aboutForm);
+    }
+
+
+    void showReaderMenu() {
+        menuList = new List("Menu", List.IMPLICIT);
+        menuList.append("Chapters", null);
+        menuList.append("Books", null);
+        menuList.append("Settings", null);
+        menuList.append("About", null);
+        menuList.append("Exit", null);
+        menuList.addCommand(backCmd);
+        menuList.setCommandListener(this);
+        display.setCurrent(menuList);
+    }
+
+    public void commandAction(Command c, Displayable d) {
+        if (d == bookList) {
+            if (c == List.SELECT_COMMAND || c == openCmd) {
+                currentBook = bookList.getSelectedIndex();
+                if (currentChapter >= chapterCounts[currentBook]) currentChapter = 0;
+                showChapters();
+            } else if (c == exitCmd) {
+                saveState();
+                notifyDestroyed();
+            }
+        } else if (d == chapterList) {
+            if (c == List.SELECT_COMMAND || c == openCmd) {
+                int sel = chapterList.getSelectedIndex();
+                if (sel >= 0) currentChapter = sel;
+                showChapter();
+            } else if (c == settingsCmd) {
+                showSettings();
+            } else if (c == aboutCmd) {
+                showAbout();
+            } else if (c == backCmd) {
+                showBooks();
+            }
+        } else if (d == reader) {
+            if (c == backCmd) {
+                showChapters();
+            } else if (c == menuCmd) {
+                showReaderMenu();
+            }
+        } else if (d == menuList) {
+            if (c == backCmd) {
+                display.setCurrent(reader);
+                return;
+            }
+            int sel = menuList.getSelectedIndex();
+            if (sel == 0) showChapters();
+            else if (sel == 1) showBooks();
+            else if (sel == 2) showSettings();
+            else if (sel == 3) showAbout();
+            else if (sel == 4) { saveState(); notifyDestroyed(); }
+        } else if (d == aboutForm) {
+            if (c == backCmd) {
+                if (reader != null) display.setCurrent(reader); else showBooks();
+            }
+        } else if (d == settingsForm) {
+            if (c == saveCmd) {
+                fontSize = fontSizeChoice.getSelectedIndex();
+                fontStyle = fontStyleChoice.getSelectedIndex();
+                fontFace = fontFaceChoice.getSelectedIndex();
+                theme = themeChoice.getSelectedIndex();
+                scrollMode = scrollChoice.getSelectedIndex();
+                saveSettings();
+                if (reader != null) reader.applySettings();
+                if (reader != null) display.setCurrent(reader);
+                else showBooks();
+            } else if (c == backCmd) {
+                if (reader != null) display.setCurrent(reader);
+                else showBooks();
+            }
+        }
+    }
+
+    void prevChapter() {
+        if (currentChapter > 0) {
+            currentChapter--;
+            showChapter();
+            return;
+        }
+        if (currentBook > 0) {
+            currentBook--;
+            currentChapter = chapterCounts[currentBook] - 1;
+            showChapter();
+        }
+    }
+
+    void nextChapter() {
+        if (currentChapter < chapterCounts[currentBook] - 1) {
+            currentChapter++;
+            showChapter();
+            return;
+        }
+        if (currentBook < bookNames.length - 1) {
+            currentBook++;
+            currentChapter = 0;
+            showChapter();
+        }
+    }
+
+
+    void cycleFontSize() {
+        fontSize++;
+        if (fontSize > 2) fontSize = 0;
+        saveSettings();
+        if (reader != null) reader.applySettings();
+    }
+
+    void cycleTheme() {
+        theme++;
+        if (theme > 2) theme = 0;
+        saveSettings();
+        if (reader != null) reader.applySettings();
+    }
+
+    private String readResource(String path) throws IOException {
+        InputStream is = getClass().getResourceAsStream(path);
+        if (is == null) throw new IOException("Missing: " + path);
+        try {
+            InputStreamReader r = new InputStreamReader(is, "UTF-8");
+            StringBuffer sb = new StringBuffer();
+            char[] buf = new char[512];
+            int n;
+            while ((n = r.read(buf)) > 0) {
+                sb.append(buf, 0, n);
+            }
+            return sb.toString();
+        } finally {
+            try { is.close(); } catch (Exception e) { }
+        }
+    }
+
+    private VectorLike splitLines(String s) {
+        VectorLike v = new VectorLike();
+        if (s == null) return v;
+        int start = 0;
+        int len = s.length();
+        for (int i = 0; i < len; i++) {
+            char c = s.charAt(i);
+            if (c == '\n') {
+                int end = i;
+                if (end > start && s.charAt(end - 1) == '\r') end--;
+                v.add(s.substring(start, end));
+                start = i + 1;
+            }
+        }
+        if (start <= len) {
+            String last = s.substring(start);
+            if (last.length() > 0) v.add(last);
+        }
+        return v;
+    }
+
+    private int parseInt(String s, int def) {
+        try { return Integer.parseInt(s); } catch (Exception e) { return def; }
+    }
+
+    private void loadState() {
+        RecordStore rs = null;
+        try {
+            rs = RecordStore.openRecordStore("bible", true);
+            if (rs.getNumRecords() >= 2) {
+                RecordEnumeration re = rs.enumerateRecords(null, null, false);
+                int idx = 0;
+                int b = 0;
+                int cv = 0;
+                while (re.hasNextElement() && idx < 2) {
+                    int id = re.nextRecordId();
+                    byte[] data = rs.getRecord(id);
+                    String val = new String(data);
+                    if (idx == 0) b = parseInt(val, 0);
+                    if (idx == 1) cv = parseInt(val, 0);
+                    idx++;
+                }
+                try { re.destroy(); } catch (Exception e) { }
+                currentBook = b;
+                currentChapter = cv;
+            }
+        } catch (Exception e) {
+            currentBook = 0;
+            currentChapter = 0;
+        } finally {
+            if (rs != null) { try { rs.closeRecordStore(); } catch (Exception e) { } }
+        }
+        if (bookNames == null) return;
+        if (currentBook < 0 || currentBook >= bookNames.length) currentBook = 0;
+        if (currentChapter < 0 || currentChapter >= chapterCounts[currentBook]) currentChapter = 0;
+    }
+
+    private void saveState() {
+        if (bookNames == null) return;
+        RecordStore rs = null;
+        try {
+            rs = RecordStore.openRecordStore("bible", true);
+            byte[] b = String.valueOf(currentBook).getBytes();
+            byte[] c = String.valueOf(currentChapter).getBytes();
+            if (rs.getNumRecords() >= 2) {
+                RecordEnumeration re = rs.enumerateRecords(null, null, false);
+                int idx = 0;
+                while (re.hasNextElement() && idx < 2) {
+                    int id = re.nextRecordId();
+                    if (idx == 0) rs.setRecord(id, b, 0, b.length);
+                    else rs.setRecord(id, c, 0, c.length);
+                    idx++;
+                }
+                try { re.destroy(); } catch (Exception e) { }
+            } else {
+                while (rs.getNumRecords() > 0) {
+                    RecordEnumeration re = rs.enumerateRecords(null, null, false);
+                    if (re.hasNextElement()) {
+                        int id = re.nextRecordId();
+                        try { re.destroy(); } catch (Exception ex) { }
+                        rs.deleteRecord(id);
+                    } else {
+                        try { re.destroy(); } catch (Exception ex) { }
+                        break;
+                    }
+                }
+                rs.addRecord(b, 0, b.length);
+                rs.addRecord(c, 0, c.length);
+            }
+        } catch (Exception e) {
+        } finally {
+            if (rs != null) { try { rs.closeRecordStore(); } catch (Exception e) { } }
+        }
+    }
+
+    private void loadSettings() {
+        RecordStore rs = null;
+        try {
+            rs = RecordStore.openRecordStore("bsettings", true);
+            if (rs.getNumRecords() > 0) {
+                RecordEnumeration re = rs.enumerateRecords(null, null, false);
+                if (re.hasNextElement()) {
+                    byte[] d = rs.getRecord(re.nextRecordId());
+                    String s = new String(d);
+                    String[] p = splitToArray(s, ',');
+                    if (p.length > 0) fontSize = clamp(parseInt(p[0], 0), 0, 2);
+                    if (p.length > 1) fontStyle = clamp(parseInt(p[1], 0), 0, 1);
+                    if (p.length > 2) fontFace = clamp(parseInt(p[2], 1), 0, 2);
+                    if (p.length > 3) theme = clamp(parseInt(p[3], 0), 0, 2);
+                    if (p.length > 4) scrollMode = clamp(parseInt(p[4], 0), 0, 1);
+                }
+                try { re.destroy(); } catch (Exception e) { }
+            }
+        } catch (Exception e) {
+        } finally {
+            if (rs != null) { try { rs.closeRecordStore(); } catch (Exception e) { } }
+        }
+    }
+
+    private void saveSettings() {
+        try { RecordStore.deleteRecordStore("bsettings"); } catch (Exception e) { }
+        RecordStore rs = null;
+        try {
+            rs = RecordStore.openRecordStore("bsettings", true);
+            String s = fontSize + "," + fontStyle + "," + fontFace + "," + theme + "," + scrollMode;
+            byte[] b = s.getBytes();
+            rs.addRecord(b, 0, b.length);
+        } catch (Exception e) {
+        } finally {
+            if (rs != null) { try { rs.closeRecordStore(); } catch (Exception e) { } }
+        }
+    }
+
+    private String[] splitToArray(String s, char sep) {
+        int count = 1;
+        for (int i = 0; i < s.length(); i++) if (s.charAt(i) == sep) count++;
+        String[] out = new String[count];
+        int idx = 0;
+        int start = 0;
+        for (int i = 0; i < s.length(); i++) {
+            if (s.charAt(i) == sep) {
+                out[idx++] = s.substring(start, i);
+                start = i + 1;
+            }
+        }
+        out[idx] = s.substring(start);
+        return out;
+    }
+
+    private int clamp(int v, int min, int max) {
+        if (v < min) return min;
+        if (v > max) return max;
+        return v;
+    }
+
+    private void showError(String msg) {
+        Alert a = new Alert("Error", msg, null, AlertType.ERROR);
+        a.setTimeout(Alert.FOREVER);
+        if (bookList != null) display.setCurrent(a, bookList);
+        else display.setCurrent(a);
+    }
+}
