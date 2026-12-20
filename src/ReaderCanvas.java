@@ -86,7 +86,7 @@ public class ReaderCanvas extends Canvas {
     }
 
     private int visibleLines() {
-        int h = getHeight() - headerHeight() - footerHeight() - padding;
+        int h = getHeight() - headerHeight() - padding;
         int linesVisible = h / lineHeight;
         if (linesVisible < 1) linesVisible = 1;
         return linesVisible;
@@ -94,10 +94,6 @@ public class ReaderCanvas extends Canvas {
 
     private int headerHeight() {
         return font.getHeight() + 6;
-    }
-
-    private int footerHeight() {
-        return font.getHeight() + 4;
     }
 
     private void rewrap() {
@@ -203,11 +199,17 @@ public class ReaderCanvas extends Canvas {
         g.setFont(font);
         g.drawString(title, padding, 3, Graphics.TOP | Graphics.LEFT);
 
+        // header progress
+        g.setColor(titleFg);
+        g.setFont(font);
+        String progress = getProgress();
+        g.drawString(progress, w - padding, 3, Graphics.TOP | Graphics.RIGHT);
+
         // content
         g.setColor(textColor);
         g.setFont(font);
         int y = headerHeight() + 2;
-        int maxY = h - footerHeight();
+        int maxY = h - 2;
         int line = topLine;
         while (line < totalLines && y + lineHeight <= maxY + lineHeight) {
             String s = lines[line];
@@ -217,16 +219,34 @@ public class ReaderCanvas extends Canvas {
             y += lineHeight;
             line++;
         }
+    }
 
-        // footer
-        g.setColor(titleBg);
-        g.fillRect(0, h - footerHeight(), w, footerHeight());
-        g.setColor(hintColor);
-        g.setFont(font);
-        String hint = (topLine / (visibleLines() < 1 ? 1 : visibleLines()) + 1) + "/" + ((totalLines + visibleLines() - 1) / (visibleLines() < 1 ? 1 : visibleLines()));
-        String controls = "2/8 Scroll 4/6 Ch";
-        g.drawString(controls, padding, h - footerHeight() + 2, Graphics.TOP | Graphics.LEFT);
-        g.drawString(hint, w - padding, h - footerHeight() + 2, Graphics.TOP | Graphics.RIGHT);
+    private String getProgress() {
+        if (verses == null || verses.length == 0) return "0/0";
+        int current = 1;
+        for (int i = topLine; i >= 0 && i < totalLines; i--) {
+            String s = lines[i];
+            if (s == null) continue;
+            int dot = s.indexOf('.');
+            if (dot > 0 && dot <= 4) {
+                boolean num = true;
+                for (int k = 0; k < dot; k++) {
+                    char c = s.charAt(k);
+                    if (c < '0' || c > '9') { num = false; break; }
+                }
+                if (num) {
+                    current = parseIntSafe(s.substring(0, dot), current);
+                    break;
+                }
+            }
+        }
+        int remaining = verses.length - current;
+        if (remaining < 0) remaining = 0;
+        return current + "/" + remaining;
+    }
+
+    private int parseIntSafe(String s, int def) {
+        try { return Integer.parseInt(s); } catch (Exception e) { return def; }
     }
 
     protected void keyPressed(int keyCode) {

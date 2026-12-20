@@ -10,7 +10,6 @@ import javax.microedition.lcdui.CommandListener;
 import javax.microedition.lcdui.Display;
 import javax.microedition.lcdui.Displayable;
 import javax.microedition.lcdui.Form;
-import javax.microedition.lcdui.List;
 import javax.microedition.lcdui.StringItem;
 import javax.microedition.lcdui.TextBox;
 import javax.microedition.lcdui.TextField;
@@ -20,9 +19,9 @@ import javax.microedition.rms.RecordStore;
 
 public class BibleMidlet extends MIDlet implements CommandListener {
     private Display display;
-    private List bookList;
-    private List chapterList;
-    private List menuList;
+    private SelectionCanvas bookScreen;
+    private SelectionCanvas chapterScreen;
+    private SelectionCanvas menuScreen;
     private Form settingsForm;
     private Form aboutForm;
     private ReaderCanvas reader;
@@ -33,7 +32,6 @@ public class BibleMidlet extends MIDlet implements CommandListener {
     private String[] currentVerses;
     private int loadedBook = -1;
     private int loadedChapter = -1;
-    private int chapterListBook = -1;
 
     int currentBook = 0;
     int currentChapter = 0;
@@ -131,45 +129,41 @@ public class BibleMidlet extends MIDlet implements CommandListener {
     }
 
     private void showBooks() {
-        if (bookList == null) {
-            bookList = new List("Chichewa Bible", List.IMPLICIT);
-            for (int i = 0; i < bookNames.length; i++) {
-                bookList.append(bookNames[i] + " (" + chapterCounts[i] + ")", null);
-            }
-            bookList.addCommand(exitCmd);
-            bookList.addCommand(openCmd);
-            bookList.addCommand(settingsCmd);
-            bookList.addCommand(aboutCmd);
-            bookList.setCommandListener(this);
+        if (bookScreen == null) {
+            bookScreen = new SelectionCanvas(this, SelectionCanvas.MODE_BOOKS);
+            bookScreen.addCommand(openCmd);
+            bookScreen.addCommand(settingsCmd);
+            bookScreen.addCommand(aboutCmd);
+            bookScreen.addCommand(exitCmd);
+            bookScreen.setCommandListener(this);
         }
-        if (currentBook >= 0 && currentBook < bookNames.length) {
-            bookList.setSelectedIndex(currentBook, true);
+        String[] items = new String[bookNames.length];
+        for (int i = 0; i < bookNames.length; i++) {
+            items[i] = bookNames[i] + "  (" + chapterCounts[i] + ")";
         }
-        display.setCurrent(bookList);
+        bookScreen.applyTheme();
+        bookScreen.setData("Chichewa Bible", items, currentBook);
+        display.setCurrent(bookScreen);
     }
 
     private void showChapters() {
         String title = bookNames[currentBook];
-        if (chapterList == null || chapterListBook != currentBook) {
-            chapterList = new List(title + " - Chapter", List.IMPLICIT);
-            int count = chapterCounts[currentBook];
-            for (int i = 1; i <= count; i++) {
-                chapterList.append("Chapter " + i, null);
-            }
-            chapterList.addCommand(backCmd);
-            chapterList.addCommand(openCmd);
-            chapterList.addCommand(settingsCmd);
-            chapterList.addCommand(aboutCmd);
-            chapterList.setCommandListener(this);
-            chapterListBook = currentBook;
-        } else {
-            chapterList.setTitle(title + " - Chapter");
+        if (chapterScreen == null) {
+            chapterScreen = new SelectionCanvas(this, SelectionCanvas.MODE_CHAPTERS);
+            chapterScreen.addCommand(openCmd);
+            chapterScreen.addCommand(settingsCmd);
+            chapterScreen.addCommand(aboutCmd);
+            chapterScreen.addCommand(backCmd);
+            chapterScreen.setCommandListener(this);
         }
-        int sel = currentChapter;
-        if (sel < 0) sel = 0;
-        if (sel >= chapterCounts[currentBook]) sel = chapterCounts[currentBook] - 1;
-        chapterList.setSelectedIndex(sel, true);
-        display.setCurrent(chapterList);
+        int count = chapterCounts[currentBook];
+        String[] items = new String[count];
+        for (int i = 0; i < count; i++) {
+            items[i] = "Chapter " + (i + 1);
+        }
+        chapterScreen.applyTheme();
+        chapterScreen.setData(title, items, currentChapter);
+        display.setCurrent(chapterScreen);
     }
 
     private void showChapter() {
@@ -201,7 +195,10 @@ public class BibleMidlet extends MIDlet implements CommandListener {
     }
 
 
+    private Displayable settingsReturn;
+
     void showSettings() {
+        settingsReturn = display.getCurrent();
         settingsForm = new Form("Settings");
         fontSizeChoice = new ChoiceGroup("Font size", Choice.EXCLUSIVE);
         fontSizeChoice.append("Small", null);
@@ -243,7 +240,9 @@ public class BibleMidlet extends MIDlet implements CommandListener {
         display.setCurrent(settingsForm);
     }
 
+    private Displayable aboutReturn;
     void showAbout() {
+        aboutReturn = display.getCurrent();
         if (aboutForm == null) {
             aboutForm = new Form("About");
             aboutForm.append(new StringItem("Chichewa Bible\n", "Chichewa Bible for J2ME.\n\nDeveloped by Alfred Njobvu.\n\nTecno T455 edition."));
@@ -255,32 +254,54 @@ public class BibleMidlet extends MIDlet implements CommandListener {
 
 
     void showReaderMenu() {
-        menuList = new List("Menu", List.IMPLICIT);
-        menuList.append("Chapters", null);
-        menuList.append("Books", null);
-        menuList.append("Settings", null);
-        menuList.append("About", null);
-        menuList.append("Exit", null);
-        menuList.addCommand(backCmd);
-        menuList.setCommandListener(this);
-        display.setCurrent(menuList);
+        if (menuScreen == null) {
+            menuScreen = new SelectionCanvas(this, SelectionCanvas.MODE_MENU);
+            menuScreen.addCommand(openCmd);
+            menuScreen.addCommand(backCmd);
+            menuScreen.setCommandListener(this);
+        }
+        String[] items = new String[] { "Chapters", "Books", "Settings", "About", "Exit" };
+        menuScreen.applyTheme();
+        menuScreen.setData("Menu", items, 0);
+        display.setCurrent(menuScreen);
+    }
+
+    void bookSelected(int index) {
+        if (index < 0 || index >= bookNames.length) return;
+        currentBook = index;
+        if (currentChapter >= chapterCounts[currentBook]) currentChapter = 0;
+        showChapters();
+    }
+
+    void chapterSelected(int index) {
+        if (index < 0 || index >= chapterCounts[currentBook]) return;
+        currentChapter = index;
+        showChapter();
+    }
+
+    void menuSelected(int index) {
+        if (index == 0) showChapters();
+        else if (index == 1) showBooks();
+        else if (index == 2) showSettings();
+        else if (index == 3) showAbout();
+        else if (index == 4) { saveState(); notifyDestroyed(); }
     }
 
     public void commandAction(Command c, Displayable d) {
-        if (d == bookList) {
-            if (c == List.SELECT_COMMAND || c == openCmd) {
-                currentBook = bookList.getSelectedIndex();
-                if (currentChapter >= chapterCounts[currentBook]) currentChapter = 0;
-                showChapters();
+        if (d == bookScreen) {
+            if (c == openCmd) {
+                bookSelected(bookScreen.getSelected());
+            } else if (c == settingsCmd) {
+                showSettings();
+            } else if (c == aboutCmd) {
+                showAbout();
             } else if (c == exitCmd) {
                 saveState();
                 notifyDestroyed();
             }
-        } else if (d == chapterList) {
-            if (c == List.SELECT_COMMAND || c == openCmd) {
-                int sel = chapterList.getSelectedIndex();
-                if (sel >= 0) currentChapter = sel;
-                showChapter();
+        } else if (d == chapterScreen) {
+            if (c == openCmd) {
+                chapterSelected(chapterScreen.getSelected());
             } else if (c == settingsCmd) {
                 showSettings();
             } else if (c == aboutCmd) {
@@ -294,20 +315,17 @@ public class BibleMidlet extends MIDlet implements CommandListener {
             } else if (c == menuCmd) {
                 showReaderMenu();
             }
-        } else if (d == menuList) {
-            if (c == backCmd) {
+        } else if (d == menuScreen) {
+            if (c == openCmd) {
+                menuSelected(menuScreen.getSelected());
+            } else if (c == backCmd) {
                 display.setCurrent(reader);
-                return;
             }
-            int sel = menuList.getSelectedIndex();
-            if (sel == 0) showChapters();
-            else if (sel == 1) showBooks();
-            else if (sel == 2) showSettings();
-            else if (sel == 3) showAbout();
-            else if (sel == 4) { saveState(); notifyDestroyed(); }
         } else if (d == aboutForm) {
             if (c == backCmd) {
-                if (reader != null) display.setCurrent(reader); else showBooks();
+                if (aboutReturn != null) display.setCurrent(aboutReturn);
+                else if (reader != null) display.setCurrent(reader);
+                else showBooks();
             }
         } else if (d == settingsForm) {
             if (c == saveCmd) {
@@ -318,10 +336,15 @@ public class BibleMidlet extends MIDlet implements CommandListener {
                 scrollMode = scrollChoice.getSelectedIndex();
                 saveSettings();
                 if (reader != null) reader.applySettings();
-                if (reader != null) display.setCurrent(reader);
+                if (bookScreen != null) bookScreen.applyTheme();
+                if (chapterScreen != null) chapterScreen.applyTheme();
+                if (menuScreen != null) menuScreen.applyTheme();
+                if (settingsReturn != null) display.setCurrent(settingsReturn);
+                else if (reader != null) display.setCurrent(reader);
                 else showBooks();
             } else if (c == backCmd) {
-                if (reader != null) display.setCurrent(reader);
+                if (settingsReturn != null) display.setCurrent(settingsReturn);
+                else if (reader != null) display.setCurrent(reader);
                 else showBooks();
             }
         }
@@ -366,6 +389,9 @@ public class BibleMidlet extends MIDlet implements CommandListener {
         if (theme > 2) theme = 0;
         saveSettings();
         if (reader != null) reader.applySettings();
+        if (bookScreen != null) bookScreen.applyTheme();
+        if (chapterScreen != null) chapterScreen.applyTheme();
+        if (menuScreen != null) menuScreen.applyTheme();
     }
 
     private String readResource(String path) throws IOException {
@@ -543,7 +569,7 @@ public class BibleMidlet extends MIDlet implements CommandListener {
     private void showError(String msg) {
         Alert a = new Alert("Error", msg, null, AlertType.ERROR);
         a.setTimeout(Alert.FOREVER);
-        if (bookList != null) display.setCurrent(a, bookList);
+        if (bookScreen != null) display.setCurrent(a, bookScreen);
         else display.setCurrent(a);
     }
 }
