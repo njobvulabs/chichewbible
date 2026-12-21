@@ -7,6 +7,8 @@ import javax.microedition.lcdui.Command;
 import javax.microedition.lcdui.CommandListener;
 import javax.microedition.lcdui.Display;
 import javax.microedition.lcdui.Displayable;
+import javax.microedition.lcdui.TextBox;
+import javax.microedition.lcdui.TextField;
 import javax.microedition.midlet.MIDlet;
 import javax.microedition.rms.RecordEnumeration;
 import javax.microedition.rms.RecordStore;
@@ -19,6 +21,7 @@ public class BibleMidlet extends MIDlet implements CommandListener {
     private SettingsCanvas settingsScreen;
     private AboutCanvas aboutScreen;
     private ReaderCanvas reader;
+    private TextBox verseBox;
 
     private String[] bookNames;
     private String[] bookAbbrevs;
@@ -44,6 +47,7 @@ public class BibleMidlet extends MIDlet implements CommandListener {
     private Command settingsCmd = new Command("Settings", Command.SCREEN, 4);
     private Command menuCmd = new Command("Menu", Command.OK, 1);
     private Command aboutCmd = new Command("About", Command.SCREEN, 7);
+    private Command okCmd = new Command("OK", Command.OK, 1);
     private Command saveCmd = new Command("Save", Command.OK, 1);
 
 
@@ -245,10 +249,19 @@ public class BibleMidlet extends MIDlet implements CommandListener {
             menuScreen.addCommand(backCmd);
             menuScreen.setCommandListener(this);
         }
-        String[] items = new String[] { "Chapters", "Books", "Settings", "About", "Exit" };
+        String[] items = new String[] { "Chapters", "Go to verse", "Books", "Settings", "About", "Exit" };
         menuScreen.applyTheme();
         menuScreen.setData("Menu", items, 0);
         display.setCurrent(menuScreen);
+    }
+
+    void showGotoVerse() {
+        int max = (currentVerses == null) ? 1 : currentVerses.length;
+        verseBox = new TextBox("Go to verse (1-" + max + ")", "", 6, TextField.NUMERIC);
+        verseBox.addCommand(okCmd);
+        verseBox.addCommand(backCmd);
+        verseBox.setCommandListener(this);
+        display.setCurrent(verseBox);
     }
 
     void bookSelected(int index) {
@@ -266,10 +279,11 @@ public class BibleMidlet extends MIDlet implements CommandListener {
 
     void menuSelected(int index) {
         if (index == 0) showChapters();
-        else if (index == 1) showBooks();
-        else if (index == 2) showSettings();
-        else if (index == 3) showAbout();
-        else if (index == 4) { saveState(); notifyDestroyed(); }
+        else if (index == 1) showGotoVerse();
+        else if (index == 2) showBooks();
+        else if (index == 3) showSettings();
+        else if (index == 4) showAbout();
+        else if (index == 5) { saveState(); notifyDestroyed(); }
     }
 
     public void commandAction(Command c, Displayable d) {
@@ -303,6 +317,18 @@ public class BibleMidlet extends MIDlet implements CommandListener {
         } else if (d == menuScreen) {
             if (c == openCmd) {
                 menuSelected(menuScreen.getSelected());
+            } else if (c == backCmd) {
+                display.setCurrent(reader);
+            }
+        } else if (d == verseBox) {
+            if (c == okCmd) {
+                int v = parseInt(verseBox.getString().trim(), 1) - 1;
+                if (reader != null) {
+                    display.setCurrent(reader);
+                    reader.jumpToVerse(v);
+                } else {
+                    showChapter();
+                }
             } else if (c == backCmd) {
                 display.setCurrent(reader);
             }
